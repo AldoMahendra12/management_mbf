@@ -8,7 +8,7 @@ const FALLBACK_FEED_ITEMS = [
   { id: 'f2',  nama_bahan: 'Katul (Bekatul)',     satuan: 'kg',  stok_sekarang: 6197,    batas_minimum: 1000, harga_jual_default: 4500 },
   { id: 'f3',  nama_bahan: 'Super 36 SPR',        satuan: 'sak', stok_sekarang: 49,      batas_minimum: 10,   harga_jual_default: 387500 },
   { id: 'f5',  nama_bahan: 'PAR S',               satuan: 'sak', stok_sekarang: 30,      batas_minimum: 10,   harga_jual_default: 416500 },
-  { id: 'f8',  nama_bahan: 'Mineral',             satuan: 'kg',  stok_sekarang: 678,     batas_minimum: 50,   harga_jual_default: 4000 },
+  { id: 'f8',  nama_bahan: 'Mineral',             satuan: 'kg',  stok_sekarang: 475,     batas_minimum: 50,   harga_jual_default: 4000 },
   { id: 'f9',  nama_bahan: 'SAMS QUIN',           satuan: 'kg',  stok_sekarang: 370,     batas_minimum: 10,   harga_jual_default: 328500 },
   { id: 'f10', nama_bahan: 'MIX SAMS',            satuan: 'kg',  stok_sekarang: 253,     batas_minimum: 10,   harga_jual_default: 70000 },
   { id: 'f11', nama_bahan: '785-3',               satuan: 'sak', stok_sekarang: 76,      batas_minimum: 10,   harga_jual_default: 0 },

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useSupabaseData } from '../hooks/useSupabaseData';
+import { useSupabaseData, HIDDEN_FEED_NAMES } from '../hooks/useSupabaseData';
 import { useFinancialEngine } from '../hooks/useFinancialEngine';
 
 interface DashboardContextType {
@@ -398,7 +398,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   const effectiveFeedItems = useMemo(() => {
     return feedItems.map(item => ({
       ...item,
-      is_archived: item.is_archived ?? ['PAR DOC', 'PAR G', 'Super 36'].includes(item.nama_bahan),
+      is_archived: item.is_archived ?? HIDDEN_FEED_NAMES.includes(item.nama_bahan),
       stok_sekarang: (item.stok_sekarang || 0) + (sandboxFeedStockAdjustments[String(item.id)] || 0)
     }));
   }, [feedItems, sandboxFeedStockAdjustments]);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Inbox, ShoppingCart, X, Calendar, Plus, Trash2, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,12 @@ export const EggTransactionModal: React.FC = () => {
     showAlert,
     handleOCREggResult
   } = useDashboard();
+
+  useEffect(() => {
+    if (!eggModalType) {
+      setStep(1);
+    }
+  }, [eggModalType]);
 
   if (!eggModalType) return null;
 
@@ -139,6 +145,7 @@ export const EggTransactionModal: React.FC = () => {
                 const isHorn = item.type === 'Telur Ayam Horn';
                 const isArab = item.type === 'Telur Ayam Arab';
                 const isPuyuh = item.type === 'Telur Puyuh';
+                const isButir = isArab || isPuyuh;
 
                 return (
                   <div key={index} className="p-5 bg-white border border-slate-100 rounded-xl space-y-4 relative group hover:border-orange-100 transition-all shadow-sm">
@@ -203,7 +210,7 @@ export const EggTransactionModal: React.FC = () => {
                           <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1 flex items-center justify-between h-8">
                             <span>Jumlah</span>
                             <div className="flex items-center bg-slate-100 rounded-lg p-0.5 gap-0.5">
-                              {(['ikat', isArab ? 'butir' : 'kg'] as const).map((mode) => (
+                              {(['ikat', isButir ? 'butir' : 'kg'] as const).map((mode) => (
                                 <button
                                   key={mode}
                                   type="button"
@@ -242,20 +249,20 @@ export const EggTransactionModal: React.FC = () => {
                                 placeholder="0"
                                 className="w-full h-11 bg-white border border-slate-200 rounded-xl px-4 text-xs font-black text-slate-900 outline-none focus:border-orange-200 transition-all pr-12"
                               />
-                              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-300 uppercase">{isArab ? 'BTR' : 'KG'}</span>
+                              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-300 uppercase">{isButir ? 'BTR' : 'KG'}</span>
                             </div>
                           )}
 
                           {/* Conversion hint */}
                           {(item.inputMode ?? 'ikat') === 'ikat' && (
-                            <p className="text-[9px] font-bold text-slate-400 px-1 mt-1">= {item.qty || 0} {isArab ? 'Butir' : 'Kg'}</p>
+                            <p className="text-[9px] font-bold text-slate-400 px-1 mt-1">= {item.qty || 0} {isButir ? 'Butir' : 'Kg'}</p>
                           )}
                         </div>
 
                         {/* Harga Satuan */}
                         <div className="space-y-2">
                           <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1 flex items-center gap-1.5 h-8">
-                            <Tag size={10} /> Harga per {isArab ? 'Butir' : 'Kg'}
+                            <Tag size={10} /> Harga per {isButir ? 'Butir' : 'Kg'}
                           </label>
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-black text-slate-900">Rp</span>
@@ -323,14 +330,16 @@ export const EggTransactionModal: React.FC = () => {
                   <div className="divide-y divide-slate-100">
                     {eggCart.map((item, idx) => {
                       const isArab = item.type.includes('Arab');
+                      const isPuyuh = item.type.includes('Puyuh');
+                      const isButir = isArab || isPuyuh;
                       return (
                         <div key={idx} className="p-6 flex justify-between items-center hover:bg-slate-50 transition-colors">
                           <div className="space-y-1">
                             <span className="text-sm font-black text-slate-900 uppercase block">{item.type} {item.grade ? `- ${item.grade}` : ''}</span>
                             <span className="text-xs font-bold text-slate-500 block">
-                              {(item.inputMode ?? 'ikat') === 'ikat' && !isArab && !item.type.includes('Puyuh') 
+                              {(item.inputMode ?? 'ikat') === 'ikat' && !isButir
                                 ? `${item.ikat} IKAT (${item.qty} KG)` 
-                                : `${item.qty} ${isArab ? 'BTR' : 'KG'}`
+                                : `${item.qty} ${isButir ? 'BTR' : 'KG'}`
                               } × Rp {(item.price || 0).toLocaleString('id-ID')}
                             </span>
                             {item.notes && <span className="text-[10px] font-bold text-slate-400 block italic">"{item.notes}"</span>}
@@ -367,7 +376,8 @@ export const EggTransactionModal: React.FC = () => {
               {step === 2 ? 'Kembali' : 'Batal'}
             </Button>
             <Button 
-              onClick={() => {
+              onClick={async () => {
+                if (isSubmittingEggs) return;
                 if (step === 1) {
                   if (!mitraName || eggCart.some(i => !i.qty || !i.price)) {
                     showAlert('Data Tidak Lengkap', 'Mohon lengkapi data mitra, jumlah, dan harga untuk setiap item telur sebelum menyimpan transaksi.');
@@ -375,8 +385,10 @@ export const EggTransactionModal: React.FC = () => {
                   }
                   setStep(2);
                 } else {
-                  handleSubmitEgg();
-                  setTimeout(() => setStep(1), 500); // reset after submit
+                  const ok = await handleSubmitEgg();
+                  if (ok) {
+                    setStep(1);
+                  }
                 }
               }}
               disabled={isSubmittingEggs}

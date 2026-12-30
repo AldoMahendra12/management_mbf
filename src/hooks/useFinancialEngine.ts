@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
+import { EggStockBalance, normalizeStockNumber } from '../lib/egg-stock';
 
 export const useFinancialEngine = (
   eggTransactions: any[],
   feedTransactions: any[],
   afkirTransactions: any[],
-  eggStock: number,
+  eggStock: EggStockBalance,
   feedItems: any[]
 ) => {
   // --- DYNAMIC BILLING CALCULATIONS ---
@@ -69,10 +70,10 @@ export const useFinancialEngine = (
         return j.includes('beli') || j.includes('masuk') || j.includes('supplier') || j.includes('terima') || j.includes('setoran');
       })
       .reduce((s: number, t: any) => s + ((Number(t.total_tagihan) || 0) - (Number(t.dibayar_hari_ini) || 0)), 0),
-    stokTelur: (Number((eggStock as any)?.horn) || 0) + (Number((eggStock as any)?.krem) || 0) + (Number((eggStock as any)?.arab) || 0) + (Number((eggStock as any)?.puyuh) || 0),
-    stokTelurIkat: Math.floor((Number((eggStock as any)?.horn) || 0) / 15) + Math.floor((Number((eggStock as any)?.krem) || 0) / 15) + Math.floor((Number((eggStock as any)?.arab) || 0) / 300) + Math.floor((Number((eggStock as any)?.puyuh) || 0) / 10),
+    stokTelur: normalizeStockNumber((Number(eggStock?.horn) || 0) + (Number(eggStock?.krem) || 0)),
+    stokTelurIkat: Math.floor((Number(eggStock?.horn) || 0) / 15) + Math.floor((Number(eggStock?.krem) || 0) / 15) + Math.floor((Number(eggStock?.arab) || 0) / 300) + Math.floor((Number(eggStock?.puyuh) || 0) / 10),
     criticalFeed: feedItems.filter((i: any) => !i.is_archived && (Number(i.stok_sekarang) || 0) <= (Number(i.batas_minimum) || 50)).length
-  }), [sisaTelur, sisaPakan, eggTransactions, feedTransactions, eggStock, feedItems, sisaTelur, sisaPakan]);
+  }), [sisaTelur, sisaPakan, eggTransactions, feedTransactions, eggStock, feedItems]);
 
   const recentCombinedActivities = useMemo(() => [
     ...eggTransactions.filter(t => t.jenis_transaksi !== 'Stok Awal').slice(0, 15).map(t => ({ ...t, source: 'Telur' })),

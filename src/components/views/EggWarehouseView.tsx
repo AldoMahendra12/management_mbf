@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Plus, 
   Search, 
@@ -36,6 +36,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { cn } from '@/lib/utils';
 
 import { useDashboard } from '../../contexts/DashboardContext';
+import { calculateEggStockSummary, normalizeStockNumber } from '@/lib/egg-stock';
 
 export function EggWarehouseView() {
   const {
@@ -94,13 +95,9 @@ export function EggWarehouseView() {
   }, [eggSearchQuery, eggTypeFilter, eggMonthFilter, eggMitraFilter]);
 
 
-  const totalMasukEgg = eggTransactions
-    .filter(t => t.jenis_transaksi === 'Beli Telur')
-    .reduce((acc, t) => acc + (t.jumlah_kg || 0), 0);
-
-  const totalKeluarEgg = eggTransactions
-    .filter(t => t.jenis_transaksi === 'Jual Telur')
-    .reduce((acc, t) => acc + (t.jumlah_kg || 0), 0);
+  const eggSummary = useMemo(() => calculateEggStockSummary(eggTransactions), [eggTransactions]);
+  const totalMasukEgg = normalizeStockNumber(eggSummary.breakdown.horn.masuk + eggSummary.breakdown.krem.masuk);
+  const totalKeluarEgg = normalizeStockNumber(eggSummary.breakdown.horn.keluar + eggSummary.breakdown.krem.keluar);
 
   return (
     <SectionContainer className="space-y-6">
@@ -177,8 +174,8 @@ export function EggWarehouseView() {
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-6">
         {[
-          { label: 'Total Beli Telur', val: <>{totalMasukEgg.toLocaleString('id-ID')} <span className="text-sm text-slate-400 font-black tracking-widest uppercase ml-0.5">kg</span></>, sub: 'Total telur diterima dari kandang' },
-          { label: 'Total Jual Telur', val: <>{totalKeluarEgg.toLocaleString('id-ID')} <span className="text-sm text-slate-400 font-black tracking-widest uppercase ml-0.5">kg</span></>, sub: 'Total telur terjual ke mitra' }
+          { label: 'Total Beli Telur', val: <>{totalMasukEgg.toLocaleString('id-ID')} <span className="text-sm text-slate-400 font-black tracking-widest uppercase ml-0.5">kg</span></>, sub: 'Total telur Horn diterima (kg)' },
+          { label: 'Total Jual Telur', val: <>{totalKeluarEgg.toLocaleString('id-ID')} <span className="text-sm text-slate-400 font-black tracking-widest uppercase ml-0.5">kg</span></>, sub: 'Total telur Horn terjual (kg)' }
         ].map((card, i) => (
           <div key={i} className="card-premium p-4 md:p-6 flex flex-col justify-between h-auto md:h-[140px] min-w-0">
              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{card.label}</p>

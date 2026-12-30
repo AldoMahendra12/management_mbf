@@ -1,7 +1,9 @@
-import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useSupabaseData, HIDDEN_FEED_NAMES } from '../hooks/useSupabaseData';
 import { useFinancialEngine } from '../hooks/useFinancialEngine';
+import { calculateEggStock, EggStockBalance } from '../lib/egg-stock';
+import { dedupeById } from '../lib/supabase-pagination';
 
 interface DashboardContextType {
   // Auth & Roles
@@ -20,7 +22,7 @@ interface DashboardContextType {
   supabase: any;
   isLoading: boolean;
   feedItems: any[];
-  eggStock: any;
+  eggStock: EggStockBalance;
   eggTransactions: any[];
   feedTransactions: any[];
   summaryTelur: any;
@@ -55,7 +57,7 @@ interface DashboardContextType {
   eggType: string;
   setEggType: (type: string) => void;
   isSubmittingEggs: boolean;
-  handleSubmitEgg: () => void;
+  handleSubmitEgg: () => Promise<boolean>;
   
   // Feed Modal State
   feedModalType: 'beli' | 'jual' | null;
@@ -189,6 +191,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   const [eggDate, setEggDate] = useState(new Date().toISOString().split('T')[0]);
   const [eggCart, setEggCart] = useState<any[]>([{ type: 'Telur Ayam Horn', grade: 'Krem', ikat: 0, qty: 0, price: 0, notes: '' }]);
   const [isSubmittingEggs, setIsSubmittingEggs] = useState(false);
+  const isSubmittingEggRef = useRef(false);
   
   const addEggCartRow = useCallback(() => {
     setEggCart(prev => [...prev, { type: 'Telur Ayam Horn', grade: 'Krem', ikat: 0, qty: 0, price: 0, notes: '', inputMode: 'ikat' }]);
@@ -208,8 +211,13 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
         else newRow.grade = '';
       }
       
-      // Auto calc ikat -> qty based on type
-      if (field === 'ikat' || field === 'type' || (field === 'inputMode' && value === 'ikat')) {
+      // Auto calc ikat -> qty based on type (only when in ikat mode so kg/butir input is never overwritten)
+      const currentMode = newRow.inputMode ?? 'ikat';
+      if (
+        field === 'ikat' ||
+        (field === 'inputMode' && value === 'ikat') ||
+        (field === 'type' && currentMode === 'ikat')
+      ) {
         let multiplier = 15; // Horn default
         if (newRow.type === 'Telur Ayam Arab') multiplier = 300;
         else if (newRow.type === 'Telur Puyuh') multiplier = 10;
@@ -230,6 +238,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   const [feedDate, setFeedDate] = useState(new Date().toISOString().split('T')[0]);
   const [feedCart, setFeedCart] = useState<any[]>([{ id_bahan: '', qty: 0, harga_per_satuan: 0 }]);
   const [isSubmittingFeed, setIsSubmittingFeed] = useState(false);
+  const isSubmittingFeedRef = useRef(false);
   const [feedNotes, setFeedNotes] = useState<string>('');
 
   // --- SANDBOX STATES (In-Memory for Trial Users) ---
@@ -329,71 +338,26 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   } = useSupabaseData(supabase);
 
   // --- MERGE REAL + SANDBOX DATA ---
-  const effectiveEggTransactions = useMemo(() => [
-    ...sandboxEggTransactions,
-    ...eggTransactions
-  ], [sandboxEggTransactions, eggTransactions]);
+  const effectiveEggTransactions = useMemo(
+    () => dedupeById([...sandboxEggTransactions, ...eggTransactions]).unique,
+    [sandboxEggTransactions, eggTransactions]
+  );
 
-  const effectiveFeedTransactions = useMemo(() => [
-    ...sandboxFeedTransactions,
-    ...feedTransactions
-  ], [sandboxFeedTransactions, feedTransactions]);
+  const effectiveFeedTransactions = useMemo(
+    () => dedupeById([...sandboxFeedTransactions, ...feedTransactions]).unique,
+    [sandboxFeedTransactions, feedTransactions]
+  );
 
-  const effectiveAfkirTransactions = useMemo(() => [
-    ...sandboxAfkirTransactions,
-    ...afkirTransactions
-  ], [sandboxAfkirTransactions, afkirTransactions]);
+  const effectiveAfkirTransactions = useMemo(
+    () => dedupeById([...sandboxAfkirTransactions, ...afkirTransactions]).unique,
+    [sandboxAfkirTransactions, afkirTransactions]
+  );
 
-  // --- RECALCULATE EFFECTIVE STOCK (SANDBOX) ---
-  const effectiveEggStock = useMemo(() => {
-    return effectiveEggTransactions.reduce((acc, curr) => {
-      const isArab = curr.keterangan?.includes('Jenis: Telur Ayam Arab');
-      const isPuyuh = curr.keterangan?.includes('Jenis: Telur Puyuh');
-      let isKrem = false;
-      let isHornMerah = false;
-      
-      const amount = Number(curr.jumlah_kg) || 0;
-      const type = (curr.jenis_transaksi || '').toLowerCase();
-      const isAdd = type.includes('terima') || type.includes('beli') || type.includes('setoran') || type.includes('stok awal');
-      const isSub = type.includes('jual') || type.includes('keluar');
-
-      if (curr.keterangan?.includes('| JSON:')) {
-        try {
-          const items = JSON.parse(curr.keterangan.split('| JSON:')[1]);
-          items.forEach((item: any) => {
-            const qty = Number(item.qty) || 0;
-            if (item.type === 'Telur Ayam Arab') {
-              if (isAdd) acc.arab += qty;
-              else if (isSub) acc.arab -= qty;
-            } else if (item.type === 'Telur Puyuh') {
-              if (isAdd) acc.puyuh += qty;
-              else if (isSub) acc.puyuh -= qty;
-            } else if (item.type === 'Telur Ayam Horn' && item.grade === 'Krem') {
-              if (isAdd) acc.krem += qty;
-              else if (isSub) acc.krem -= qty;
-            } else {
-              if (isAdd) acc.horn += qty;
-              else if (isSub) acc.horn -= qty;
-            }
-          });
-          return acc;
-        } catch (e) {}
-      }
-
-      isHornMerah = !isArab && !isPuyuh;
-
-      if (isAdd) {
-        if (isHornMerah) acc.horn += amount;
-        else if (isArab) acc.arab += amount;
-        else if (isPuyuh) acc.puyuh += amount;
-      } else if (isSub) {
-        if (isHornMerah) acc.horn -= amount;
-        else if (isArab) acc.arab -= amount;
-        else if (isPuyuh) acc.puyuh -= amount;
-      }
-      return acc;
-    }, { horn: 0, krem: 0, arab: 0, puyuh: 0 });
-  }, [effectiveEggTransactions]);
+  // --- SINGLE SOURCE OF TRUTH: EGG STOCK CALCULATION ---
+  const effectiveEggStock = useMemo(
+    () => calculateEggStock(effectiveEggTransactions),
+    [effectiveEggTransactions]
+  );
 
   const effectiveFeedItems = useMemo(() => {
     return feedItems.map(item => ({
@@ -429,11 +393,15 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
     setTimeout(() => setNotification(prev => ({ ...prev, show: false })), 3000);
   }, []);
 
-  const handleSubmitEgg = useCallback(async () => {
+  const handleSubmitEgg = useCallback(async (): Promise<boolean> => {
+    if (isSubmittingEggRef.current) {
+      return false;
+    }
     if (!mitraName || eggCart.some(i => i.qty <= 0)) {
       showToast('Mohon lengkapi data transaksi telur', 'error');
-      return;
+      return false;
     }
+    isSubmittingEggRef.current = true;
     setIsSubmittingEggs(true);
     
     const jenis = eggModalType === 'terima' ? 'Beli Telur' : 'Jual Telur';
@@ -475,33 +443,39 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
       showToast('Berhasil mencatat transaksi (Mode Trial)', 'success');
       setEggModalType(null);
       setEggCart([{ type: 'Telur Ayam Horn', grade: 'Krem', ikat: 0, qty: 0, price: 0, notes: '' }]);
+      isSubmittingEggRef.current = false;
       setIsSubmittingEggs(false);
-      return;
+      return true;
     }
 
     try {
-      if (supabase) {
-        const { error } = await supabase
-          .from('transaksi_telur')
-          .insert(insertData);
-          
-        if (error) throw error;
-        
-        await fetchEggTransactions();
-        await fetchEggStock();
-        showToast(`Berhasil mencatat ${eggModalType === 'terima' ? 'pembelian' : 'penjualan'} telur`);
-        setEggModalType(null);
-        setEggCart([{ type: 'Telur Ayam Horn', grade: 'Krem', ikat: 0, qty: 0, price: 0, notes: '' }]);
+      if (!supabase) {
+        showToast('Koneksi database tidak tersedia', 'error');
+        return false;
       }
+
+      const { error } = await supabase
+        .from('transaksi_telur')
+        .insert(insertData);
+
+      if (error) throw error;
+
+      await fetchEggTransactions();
+      showToast(`Berhasil mencatat ${eggModalType === 'terima' ? 'pembelian' : 'penjualan'} telur`);
+      setEggModalType(null);
+      setEggCart([{ type: 'Telur Ayam Horn', grade: 'Krem', ikat: 0, qty: 0, price: 0, notes: '' }]);
+      return true;
     } catch (err: any) {
       console.error('Error submitting egg transaction:', err);
       showToast(err.message || 'Gagal menyimpan transaksi', 'error');
+      return false;
     } finally {
+      isSubmittingEggRef.current = false;
       setIsSubmittingEggs(false);
     }
   }, [
     mitraName, eggCart, eggModalType, eggDate,
-    fetchEggTransactions, fetchEggStock, showToast, supabase, isSandbox
+    fetchEggTransactions, showToast, supabase, isSandbox
   ]);
 
   const addFeedCartRow = useCallback(() => {
@@ -529,10 +503,14 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   }, [feedCart]);
 
   const handleSubmitFeed = useCallback(async () => {
+    if (isSubmittingFeedRef.current) {
+      return;
+    }
     if (!mitraName || feedCart.some(i => !i.id_bahan || i.qty <= 0)) {
       showToast('Mohon lengkapi data keranjang pakan', 'error');
       return;
     }
+    isSubmittingFeedRef.current = true;
     setIsSubmittingFeed(true);
 
     if (isSandbox) {
@@ -575,6 +553,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
       setMitraName('');
       setFeedNotes('');
       setFeedCart([{ id_bahan: '', qty: 0, harga_per_satuan: 0 }]);
+      isSubmittingFeedRef.current = false;
       setIsSubmittingFeed(false);
       return;
     }
@@ -613,18 +592,32 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
 
         if (detailError) throw detailError;
 
+        // Aggregate quantity deltas per item so duplicate rows in the same cart never overwrite each other
+        const qtyDeltaByBahan = new Map<string, number>();
         for (const item of feedCart) {
-          const currentItem = feedItems.find(f => String(f.id) === String(item.id_bahan));
-          if (currentItem) {
-            const newStock = jenis === 'Beli Pakan' 
-              ? currentItem.stok_sekarang + item.qty
-              : currentItem.stok_sekarang - item.qty;
-              
-            await supabase
-              .from('master_pakan')
-              .update({ stok_sekarang: newStock })
-              .eq('id', item.id_bahan);
-          }
+          const key = String(item.id_bahan);
+          const qty = Number(item.qty) || 0;
+          const prevDelta = qtyDeltaByBahan.get(key) || 0;
+          qtyDeltaByBahan.set(key, prevDelta + (jenis === 'Beli Pakan' ? qty : -qty));
+        }
+
+        for (const [bahanId, delta] of qtyDeltaByBahan.entries()) {
+          const { data: latestItem, error: fetchErr } = await supabase
+            .from('master_pakan')
+            .select('stok_sekarang')
+            .eq('id', bahanId)
+            .single();
+
+          if (fetchErr) throw fetchErr;
+          const baseStock = Number(latestItem?.stok_sekarang) || 0;
+          const newStock = Math.round((baseStock + delta) * 1000) / 1000;
+
+          const { error: updErr } = await supabase
+            .from('master_pakan')
+            .update({ stok_sekarang: newStock })
+            .eq('id', bahanId);
+
+          if (updErr) throw updErr;
         }
 
         await fetchFeedTransactions();
@@ -639,6 +632,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
       console.error('Error submitting feed transaction:', err);
       showToast(err.message || 'Gagal menyimpan transaksi pakan', 'error');
     } finally {
+      isSubmittingFeedRef.current = false;
       setIsSubmittingFeed(false);
     }
   }, [mitraName, feedCart, feedModalType, feedDate, feedCartTotal, feedItems, fetchFeedTransactions, fetchFeedMaster, showToast, supabase, isSandbox]);
@@ -667,6 +661,8 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
       '785-3': ['785-3', '7853', '758-3', '7583'],
       '785-2': ['785-2', '7852', '758-2', '7582'],
       'piala spr tepung': ['piala spr tepung', 'piala spr', 'piala tepung', 'piala'],
+      'minyak goreng': ['minyak goreng', 'minyak'],
+      'freetox': ['freetox'],
     };
 
     // 1. Try exact match first

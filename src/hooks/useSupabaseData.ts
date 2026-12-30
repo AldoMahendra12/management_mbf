@@ -1,4 +1,6 @@
 import { useState, useCallback } from 'react';
+import { calculateEggStock, EggStockBalance } from '../lib/egg-stock';
+import { fetchAllPaginatedRows } from '../lib/supabase-pagination';
 
 export const HIDDEN_FEED_NAMES = ['PAR G', 'Super 36'];
 
@@ -14,15 +16,17 @@ const FALLBACK_FEED_ITEMS = [
   { id: 'f10', nama_bahan: 'MIX SAMS',            satuan: 'kg',  stok_sekarang: 253,     batas_minimum: 10,   harga_jual_default: 70000 },
   { id: 'f11', nama_bahan: '785-3',               satuan: 'sak', stok_sekarang: 76,      batas_minimum: 10,   harga_jual_default: 0 },
   { id: 'f12', nama_bahan: '785-2',               satuan: 'sak', stok_sekarang: 8,       batas_minimum: 10,   harga_jual_default: 0 },
-  { id: 'f13', nama_bahan: 'Konsentrat Grower 1', satuan: 'sak', stok_sekarang: 7,       batas_minimum: 10,   harga_jual_default: 417000 },
-  { id: 'f14', nama_bahan: 'PIALA SPR TEPUNG',    satuan: 'sak', stok_sekarang: 0,       batas_minimum: 10,   harga_jual_default: 0 },
+  { id: 'f13', nama_bahan: 'Konsentrat Grower 1', satuan: 'sak',   stok_sekarang: 7,       batas_minimum: 10,   harga_jual_default: 417000 },
+  { id: 'f14', nama_bahan: 'PIALA SPR TEPUNG',    satuan: 'sak',   stok_sekarang: 0,       batas_minimum: 10,   harga_jual_default: 0 },
+  { id: 'f15', nama_bahan: 'Minyak Goreng',       satuan: 'Liter', stok_sekarang: 0,       batas_minimum: 10,   harga_jual_default: 17500 },
+  { id: 'f16', nama_bahan: 'Freetox',             satuan: 'Kg',    stok_sekarang: 0,       batas_minimum: 10,   harga_jual_default: 55000 },
 ];
 
 export const useSupabaseData = (supabase: any) => {
   const [feedItems, setFeedItems] = useState<any[]>(FALLBACK_FEED_ITEMS);
   const [isLoadingFeedItems, setIsLoadingFeedItems] = useState(false);
   
-  const [eggStock, setEggStock] = useState<any>({ horn: 0, krem: 0, arab: 0, puyuh: 0 });
+  const [eggStock, setEggStock] = useState<EggStockBalance>({ horn: 0, krem: 0, arab: 0, puyuh: 0 });
   
   const [feedTransactions, setFeedTransactions] = useState<any[]>([]);
   const [isLoadingFeedTrx, setIsLoadingFeedTrx] = useState(false);
@@ -76,62 +80,18 @@ export const useSupabaseData = (supabase: any) => {
   const fetchEggStock = useCallback(async () => {
     if (!supabase) return;
     try {
-      const { data, error } = await supabase
-        .from('transaksi_telur')
-        .select('jumlah_kg, jenis_transaksi, keterangan');
+      const { data, error } = await fetchAllPaginatedRows<any>((from, to) =>
+        supabase
+          .from('transaksi_telur')
+          .select('id, jumlah_kg, jenis_transaksi, keterangan')
+          .order('tanggal', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
 
       if (error) throw error;
-      
-      const stock = (data || []).reduce((acc, curr) => {
-        const isArab = curr.keterangan?.includes('Jenis: Telur Ayam Arab');
-        const isPuyuh = curr.keterangan?.includes('Jenis: Telur Puyuh');
-        let isKrem = false;
-        let isHornMerah = false;
-        
-        const amount = Number(curr.jumlah_kg) || 0;
-        const type = (curr.jenis_transaksi || '').toLowerCase();
-
-        const isAdd = type.includes('terima') || type.includes('beli') || type.includes('setoran') || type.includes('stok awal');
-        const isSub = type.includes('jual') || type.includes('keluar');
-
-        if (curr.keterangan?.includes('| JSON:')) {
-          try {
-            const items = JSON.parse(curr.keterangan.split('| JSON:')[1]);
-            items.forEach((item: any) => {
-              const qty = Number(item.qty) || 0;
-              if (item.type === 'Telur Ayam Arab') {
-                if (isAdd) acc.arab += qty;
-                else if (isSub) acc.arab -= qty;
-              } else if (item.type === 'Telur Puyuh') {
-                if (isAdd) acc.puyuh += qty;
-                else if (isSub) acc.puyuh -= qty;
-              } else if (item.type === 'Telur Ayam Horn' && item.grade === 'Krem') {
-                if (isAdd) acc.krem += qty;
-                else if (isSub) acc.krem -= qty;
-              } else {
-                if (isAdd) acc.horn += qty;
-                else if (isSub) acc.horn -= qty;
-              }
-            });
-            return acc;
-          } catch (e) {}
-        }
-
-        isHornMerah = !isArab && !isPuyuh;
-
-        if (isAdd) {
-          if (isHornMerah) acc.horn += amount;
-          else if (isArab) acc.arab += amount;
-          else if (isPuyuh) acc.puyuh += amount;
-        } else if (isSub) {
-          if (isHornMerah) acc.horn -= amount;
-          else if (isArab) acc.arab -= amount;
-          else if (isPuyuh) acc.puyuh -= amount;
-        }
-        return acc;
-      }, { horn: 0, krem: 0, arab: 0, puyuh: 0 });
-      
-      setEggStock(stock);
+      setEggStock(calculateEggStock(data));
     } catch (err) {
       console.error('Error fetching egg stock:', err);
     }
@@ -140,21 +100,25 @@ export const useSupabaseData = (supabase: any) => {
   const fetchFeedTransactions = useCallback(async () => {
     setIsLoadingFeedTrx(true);
     if (!supabase) {
-        setIsLoadingFeedTrx(false);
-        return;
+      setIsLoadingFeedTrx(false);
+      return;
     }
     try {
-      const { data, error } = await supabase
-        .from('transaksi_pakan')
-        .select(`
-          *,
-          details:detail_transaksi_pakan(*)
-        `)
-        .order('tanggal', { ascending: false })
-        .order('created_at', { ascending: false });
+      const { data, error } = await fetchAllPaginatedRows<any>((from, to) =>
+        supabase
+          .from('transaksi_pakan')
+          .select(`
+            *,
+            details:detail_transaksi_pakan(*)
+          `)
+          .order('tanggal', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
 
       if (error) throw error;
-      setFeedTransactions(data || []);
+      setFeedTransactions(data);
     } catch (err) {
       console.error('Error fetching feed transactions:', err);
     } finally {
@@ -165,18 +129,23 @@ export const useSupabaseData = (supabase: any) => {
   const fetchEggTransactions = useCallback(async () => {
     setIsLoadingEggs(true);
     if (!supabase) {
-        setIsLoadingEggs(false);
-        return;
+      setIsLoadingEggs(false);
+      return;
     }
     try {
-      const { data, error } = await supabase
-        .from('transaksi_telur')
-        .select('*')
-        .order('tanggal', { ascending: false })
-        .order('created_at', { ascending: false });
+      const { data, error } = await fetchAllPaginatedRows<any>((from, to) =>
+        supabase
+          .from('transaksi_telur')
+          .select('*')
+          .order('tanggal', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
 
       if (error) throw error;
-      setEggTransactions(data || []);
+      setEggTransactions(data);
+      setEggStock(calculateEggStock(data));
     } catch (err) {
       console.error('Error fetching egg transactions:', err);
     } finally {
